@@ -1,3 +1,5 @@
+// Load the packages I need: Express for the API, cors so my GitHub Pages site
+// can call it, dotenv to read my Atlas connection string from config.env
 const path = require("node:path");
 const express = require("express");
 const cors = require("cors");
@@ -10,7 +12,8 @@ const uri = process.env.MONGODB_URI;
 if (!uri) {
     throw new Error("MONGODB_URI is missing from sensetive/config.env");
 }
-
+// Set up the connection to my "coursework" database on Atlas, the port
+// (Render gives its own, 3000 is for running it locally) and the Express app.
 const client = new MongoClient(uri);
 const db = client.db("coursework");
 
@@ -18,22 +21,25 @@ const port = process.env.PORT || 3000;
 
 const app = express();
 const imageDirectory = path.join(__dirname, "images");
-
+//Prints the method and URL of every request
 app.use(function(request, response, next) {
     console.log(`${request.method} ${request.originalUrl}`);
     next();
 });
+//Lets GitHub Pages call the API
 app.use(cors());
+//Turns a JSON body into request.body
 app.use(express.json());
+//Sends the image if it exists in images/
 app.use("/images", express.static(imageDirectory));
 app.use("/images", function(request, response) {
     response.status(404).send("Image not found");
 });
-
+//Redirects the home address to /lessons
 app.get("/", function(request, response) {
     response.redirect("/lessons");
 });
-
+//Returns every lesson in the database as JSON.
 app.get("/lessons", async function(request, response) {
     try {
         const lessons = await db.collection("lessons").find({}).toArray();
@@ -47,7 +53,7 @@ app.get("/lessons", async function(request, response) {
 function escapeRegExp(value) {
     return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
-
+//CHALLENGE: searches lessons with ?q=
 app.get("/lessons/search", async function(request, response) {
     const searchTerm = request.query.q;
     if (
@@ -89,9 +95,10 @@ app.get("/lessons/search", async function(request, response) {
         response.status(500).json({ error: "Unable to search lessons" });
     }
 });
-
+//saves a new order.
 app.post("/orders", async function(request, response) {
     const order = request.body;
+    //check the body looks right: a name, a phone number, and lesson slots
     if (
         !order ||
         typeof order.name !== "string" ||
@@ -106,7 +113,7 @@ app.post("/orders", async function(request, response) {
     ) {
         return response.status(400).json({ error: "Invalid order details" });
     }
-
+//Insert the order into the orders collection and send back 201 (Created).
     try {
         const result = await db.collection("orders").insertOne(order);
         response.status(201).json(result);
@@ -115,7 +122,7 @@ app.post("/orders", async function(request, response) {
         response.status(500).json({ error: "Unable to save order" });
     }
 });
-
+//CHALLENGE: updates a lesson with the given _id.
 app.put("/lessons/:_id", async function(request, response) {
     const lessonId = request.params._id;
     const updates = request.body;
@@ -131,6 +138,7 @@ app.put("/lessons/:_id", async function(request, response) {
     ) {
         return response.status(400).json({ error: "Provide lesson fields to update" });
     }
+// Check for invalid fields: _id, __proto__, any field with a dot, or any field starting with $.
 
     const invalidField = Object.keys(updates).some(function(field) {
         return field === "_id" || field === "__proto__" || field.includes(".") || field.startsWith("$");
@@ -160,8 +168,8 @@ app.put("/lessons/:_id", async function(request, response) {
     }
 });
 
-// Challenge: Teachers
-// Returns every teacher (firstName, lastName and the IDs of the lessons they teach).
+
+//CHALLENGE: Returns every teacher (firstName, lastName and the IDs of the lessons they teach).
 app.get("/teachers", async function(request, response) {
     try {
         const teachers = await db.collection("teachers").find({}).toArray();
@@ -172,7 +180,7 @@ app.get("/teachers", async function(request, response) {
     }
 });
 
-// Returns all the lessons taught by one teacher.
+//CHALLENGE: Returns all the lessons taught by one teacher.
 app.get("/teachers/:id/lessons", async function(request, response) {
     const teacherId = request.params.id;
     if (!ObjectId.isValid(teacherId)) {
@@ -196,8 +204,7 @@ app.get("/teachers/:id/lessons", async function(request, response) {
     }
 });
 
-// Challenge: Enrolment
-// Returns how many slots of one lesson have already been bought in orders.
+//CHALLENGE: Returns how many slots of one lesson have already been bought in orders.
 app.get("/enrolment/:lessonid", async function(request, response) {
     const lessonId = request.params.lessonid;
     if (!ObjectId.isValid(lessonId)) {
@@ -234,7 +241,8 @@ app.get("/enrolment/:lessonid", async function(request, response) {
         response.status(500).json({ error: "Unable to calculate enrolment" });
     }
 });
-
+// Connect to MongoDB first and only then start the server,
+// so no request comes in before the database is ready.
 async function startServer() {
     await client.connect();
     console.log("Successfully connected to MongoDB");
